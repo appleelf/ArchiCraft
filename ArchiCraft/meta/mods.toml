@@ -1,0 +1,17 @@
+modLoader="javafml"
+loaderVersion="[47,48)"
+license="MIT"
+[[mods]]
+modId="archicraft"
+version="0.5.18"
+displayName="ArchiCraft"
+displayTest="IGNORE_ALL_VERSION"
+description="Vanilla building guide for Archivox"
+[[dependencies.archicraft]]
+modId="minecraft"
+mandatory=true
+versionRange="[1.20.1]"
+ordering="NONE"
+side="CLIENT"
+
+

@@ -1,0 +1,36 @@
+# Local builds, libraries and generated test files
+node_modules/
+dist/
+target/
+classes/
+.gradle/
+*.jar
+*.class
+*.log
+*.exe
+*.dll
+*.zip
+*.tmp
+*.bak
+*.disabled
+/ArchiCraft/cp.txt
+/ArchiCraft/bridge/
+/ArchiCraft/schematics/
+/ArchiCraft/checks/coords.txt
+/ArchiCraft/checks/launcher-*/
+/ArchiCraft/checks/ArchiCraft-test-*/
+/Fabric/archicraft/out-*/
+/.local-test/
+# Personal settings and credentials
+.env
+.env.*
+*.pem
+*.key
+*.p12
+.mcp.json
+.codex/
+.idea/
+.vscode/
+*.local.*
+.DS_Store
+Thumbs.db

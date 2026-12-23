@@ -1,0 +1,215 @@
+package archicraft;
+import java.util.*;
+import java.nio.file.*;
+import com.google.gson.*;
+import net.minecraft.core.*;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.item.*;
+import net.minecraft.world.item.context.BlockPlaceContext;
+import net.minecraft.world.level.*;
+import net.minecraft.world.level.block.*;
+import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.SlabType;
+import net.minecraft.world.level.material.FluidState;
+import net.minecraft.world.phys.*;
+import net.minecraft.resources.ResourceLocation;
+import static net.minecraft.world.level.block.state.properties.SlabType.*;
+
+class SlabTrial {
+ static final Map<BlockPos,BlockState> world=new HashMap<>(),props=new LinkedHashMap<>(),halves=new HashMap<>();
+ static final Map<BlockPos,String> plan=new LinkedHashMap<>(),original=new LinkedHashMap<>();
+ static final Set<BlockPos> available=new LinkedHashSet<>(),failed=new HashSet<>();
+ static final Set<String> safe=Materials.allowed;
+ static final Map<String,Integer> left=new HashMap<>(),stock=new HashMap<>();
+ static final List<Route.Cell> path=new ArrayList<>();
+ static final int MAX_RANGE=6000;
+ static BlockPos feet,pending,climbGoal,stand,supply;
+ static SlabType pendingHalf;
+ static String status,propId,pendingId,selected;
+ static int before,attempts,stuck,wait,blocked,scaffoldNeed,placed,peak,removed,clicks;
+ static boolean wasJumping,descending,running,temporary,searchedProps;
+ static double jump;
+ static Level level;
+ static BlockState airState,stone,oak;
+ static class Creative{
+  static boolean skipMissing=true;
+  static Map<BlockPos,BlockState> states=new HashMap<>();
+  static Map<String,Integer> bag(Object o){return stock;}
+ }
+ static class Grid implements BlockGetter{
+  Grid f_91073_=this,f_91074_=this,f_91066_=this,f_92089_=this;
+  public int m_141928_(){return 384;}public int m_141937_(){return -64;}
+  public BlockEntity m_7702_(BlockPos p){return null;}
+  public BlockState m_8055_(BlockPos p){return world.getOrDefault(p,y(p)<-60?stone:airState);}
+  public FluidState m_6425_(BlockPos p){return m_8055_(p).m_60819_();}
+  void m_7249_(boolean pressed){wasJumping=pressed;}
+  boolean m_20096_(){return jump==0;}
+  double m_20185_(){return x(feet)+.5;}double m_20189_(){return z(feet)+.5;}double m_20186_(){return y(feet)+jump;}
+  Vec3 m_146892_(){return eyes(feet).m_82520_(0,jump,0);}
+  Vec3 m_20182_(){return new Vec3(m_20185_(),m_20186_(),m_20189_());}
+  BlockPos m_20183_(){return feet;}
+  boolean m_45772_(AABB box){
+   for(var e:world.entrySet())if(box.m_82381_(SlabPlacement.bounds(e.getKey(),e.getValue())))return false;
+   return !box.m_82381_(new AABB(m_20185_()-.3,m_20186_(),m_20189_()-.3,m_20185_()+.3,m_20186_()+1.8,m_20189_()+.3));
+  }
+  String m_21205_(){return selected;}
+ }
+ static Grid mc=new Grid();
+ static final class Context extends BlockPlaceContext{
+  Context(ItemStack stack,BlockHitResult hit){super(level,null,InteractionHand.MAIN_HAND,stack,hit);}
+ }
+ static BlockState predict(BlockPos dest,BlockHitResult hit,Block block){
+  var ctx=new Context(new ItemStack(block),hit);
+  assert ctx.m_7059_()&&ctx.m_8083_().equals(dest):"wrong cell "+ctx.m_8083_()+" for "+dest;
+  var actual=block.m_5573_(ctx);
+  assert actual!=null&&actual.m_60710_(level,dest);
+  assert SlabPlacement.dry(actual)==SlabPlacement.result(dest,hit):actual;
+  return actual;
+ }
+ static boolean valid(BlockPos p){return p!=null&&y(p)>=-64&&y(p)<320;}
+ static boolean floor(BlockPos p){return valid(p)&&state(p).m_60838_(mc,p);}
+ static boolean air(BlockPos p){return valid(p)&&state(p).m_60795_();}
+ static String key(String k){return k;}static String label(String k){return k;}
+ static String xyz(BlockPos b){return b.toString();}
+ static boolean equip(int i){return i>=0;}
+ static int slot(String k){selected=k;return stock.getOrDefault(k,0)>0?0:-1;}
+ static boolean usePack(){return false;}
+ static void inspectSupply(boolean b){throw new AssertionError();}
+ static List<String> candidates(){return List.of("grass_block");}
+ static int tool(String k,int n){return 1;}
+ static String pickProp(int n){return stock.getOrDefault("grass_block",0)>=n?"grass_block":null;}
+ static void face(Vec3 p){}
+ static void stopMotion(){wasJumping=false;}
+ static void halt(String s){running=false;status=s;}
+ static BlockHitResult trace(Vec3 eye,BlockPos p,Direction side){
+  Vec3 point=Vec3.m_82512_(p).m_231075_(side,.499);
+  if(eye.m_82557_(point)>4.45*4.45)return null;
+  var h=mc.m_45547_(new ClipContext(eye,point,ClipContext.Block.OUTLINE,ClipContext.Fluid.NONE,null));
+  return h.m_6662_()==HitResult.Type.BLOCK&&p.equals(h.m_82425_())&&side==h.m_82434_()?h:null;
+ }
+ static void placeAt(BlockPos p,String k,BlockHitResult hit,boolean prop){
+  assert hit!=null:"unreachable "+p;
+  assert stock.getOrDefault(k,0)>0;
+  var block=BuiltInRegistries.f_256975_.m_7745_(new ResourceLocation("minecraft",k));
+  var result=block.m_49966_();
+  pendingHalf=null;
+  if(block instanceof SlabBlock){
+   result=predict(p,hit,block);
+   pendingHalf=SlabPlacement.dry(result);
+   assert SlabPlacement.dry(Creative.states.get(p))==DOUBLE||sameShape(p,result);
+   assert (pendingHalf==DOUBLE)==partial(p);
+   clicks++;
+  }else assert air(p);
+  world.put(p,result);before=stock.get(k);stock.put(k,before-1);
+  pendingId=k;pending=p;temporary=prop;
+  verify();assert pending==null;
+  if(prop){placed++;peak=Math.max(peak,props.size());feet=p.m_7494_();}
+ }
+ static void descend(){
+  if(props.isEmpty()){descending=false;stand=null;return;}
+  feet=feet.m_7495_();assert props.remove(feet)==world.remove(feet);removed++;
+ }
+ /* SOURCE */
+ static BlockState slab(SlabType t){return oak.m_61124_(SlabBlock.f_56353_,t);}
+ static BlockHitResult find(Vec3 eye,BlockPos p,SlabType want,SlabType partial){
+  return SlabPlacement.find(mc,null,eye,p,want,partial,4.45,SlabTrial::valid,SlabTrial::floor);
+ }
+ static void geometry(){
+  BlockPos q=new BlockPos(-4,-57,-7);
+  var c=Vec3.m_82512_(q);
+  for(Direction d:Direction.values()){
+   var p=q.m_121945_(d);var eye=c.m_231075_(d,-2);
+   for(SlabType t:List.of(TOP,BOTTOM)){
+    for(BlockState support:List.of(stone,slab(TOP),slab(BOTTOM),slab(DOUBLE))){
+     world.clear();world.put(p,support);
+     var s=SlabPlacement.type(support);
+     boolean legal=d==Direction.DOWN?t==BOTTOM&&s!=BOTTOM:d==Direction.UP?t==TOP&&s!=TOP:s==null||s==DOUBLE||s==t;
+     var hit=find(eye,q,t,null);
+     assert legal==(hit!=null):d+" "+t+" "+s+" "+hit;
+     if(legal)assert SlabPlacement.dry(predict(q,hit,oak.m_60734_()))==t;
+    }
+   }
+  }
+  for(var t:List.of(TOP,BOTTOM)){
+   world.clear();world.put(q,slab(t));
+   var eye=c.m_82520_(0,t==TOP?-2:2,0);
+   assert find(eye,q,t,null)==null&&find(eye,q,DOUBLE,null)==null;
+   var hit=find(eye,q,DOUBLE,t);assert hit!=null;
+   assert SlabPlacement.dry(predict(q,hit,oak.m_60734_()))==DOUBLE;
+   assert !SlabPlacement.sameShape(slab(t),slab(DOUBLE));
+  }
+  world.clear();world.put(q.m_7495_(),stone);
+  assert find(c.m_82520_(0,6,0),q,BOTTOM,null)==null;
+  world.put(q.m_7494_(),stone);assert find(c.m_82520_(0,2,0),q,BOTTOM,null)==null;
+  assert SlabPlacement.dry(slab(TOP).m_61124_(SlabBlock.f_56354_,true))==null;
+  assert !SlabPlacement.sameShape(slab(TOP),slab(BOTTOM));
+  System.out.println("48 face/half/support cases, both merges, obstruction, water and reach OK");
+ }
+ static void clear(){
+  world.clear();props.clear();halves.clear();plan.clear();original.clear();stock.clear();Creative.states.clear();
+  path.clear();available.clear();failed.clear();missedJump.clear();
+  jumpBase=jumpGoal=stand=climbGoal=pending=supply=null;
+  wasJumping=descending=includeTrim=checkedExit=false;jump=0;running=true;stuck=placed=peak=removed=clicks=scaffoldNeed=0;
+  feet=new BlockPos(0,-60,-5);
+ }
+ static void execute(){
+  available.addAll(plan.keySet());
+  for(int n=0;n<800&&running;n++){
+   jump=wasJumping?1.16:0;
+   if(!path.isEmpty()){feet=pos(path.remove(0));continue;}
+   if(Boolean.getBoolean("detail"))System.out.println("at "+feet+" "+status+" remaining "+available.size()+" props "+props.size());
+   work();
+  }
+  assert !running:"loop "+status+" "+available;
+  assert props.isEmpty()&&placed==removed:"orphan props";
+ }
+ static void cottage(JsonArray cells,int turn,boolean fresh,int shortage){
+  clear();
+  stock.put("oak_slab",64);stock.put("grass_block",64);stock.put("jungle_planks",fresh?60-shortage:0);
+  for(var el:cells){
+   var a=el.getAsJsonArray();int x=a.get(0).getAsInt(),y=a.get(1).getAsInt(),z=a.get(2).getAsInt();
+   for(int n=0;n<turn;n++){int v=x;x=-z;z=v;}
+   BlockPos q=new BlockPos(x,y-60,z);String k=a.get(3).getAsString();
+   boolean step=Materials.slabs.contains(k);
+   var block=BuiltInRegistries.f_256975_.m_7745_(new ResourceLocation("minecraft",step?k:"jungle_planks"));
+   if(!fresh&&!step)world.put(q,block.m_49966_());
+   Creative.states.put(q,block.m_49966_());
+   original.put(q,k);plan.put(q,step?"oak_slab":"jungle_planks");
+  }
+  execute();
+  System.out.println("Cottage "+turn+" fresh="+fresh+" woodShort="+shortage+" slabs="+clicks+" grass="+placed+" peak="+peak+" status="+status);
+  assert clicks==35&&stock.get("oak_slab")==29&&stock.get("jungle_planks")==0:available;
+  int missing=0;
+  for(var e:plan.entrySet()){
+   if(air(e.getKey())&&e.getValue().equals("jungle_planks")){missing++;continue;}
+   assert id(state(e.getKey())).equals(e.getValue())&&sameShape(e.getKey(),state(e.getKey())):e;
+  }
+  assert missing==shortage;
+ }
+ public static void main(String[] args)throws Exception{
+  RealRegistry.main(args);
+  level=(Level)Class.forName("archicraft.GridLevel").getConstructor(BlockGetter.class).newInstance(mc);
+  stone=BuiltInRegistries.f_256975_.m_7745_(new ResourceLocation("minecraft","stone")).m_49966_();
+  airState=BuiltInRegistries.f_256975_.m_7745_(new ResourceLocation("minecraft","air")).m_49966_();
+  oak=BuiltInRegistries.f_256975_.m_7745_(new ResourceLocation("minecraft","oak_slab")).m_49966_();
+  geometry();
+  for(int n:new int[]{1,2}){
+   clear();var q=new BlockPos(0,-60,0);plan.put(q,"oak_slab");original.put(q,"oak_slab#2");
+   stock.put("oak_slab",n);Creative.states.put(q,slab(DOUBLE));execute();
+   assert clicks==(n==2?2:0)&&halves.isEmpty()&&(n==1?air(q):SlabPlacement.dry(state(q))==DOUBLE);
+  }
+  clear();var q=new BlockPos(0,-58,0);
+  plan.put(q,"oak_slab");original.put(q,"oak_slab");Creative.states.put(q,slab(TOP));
+  world.put(q.m_7494_(),stone);stock.put("oak_slab",1);execute();assert clicks==1&&sameShape(q,state(q));
+  var cells=JsonParser.parseString(Files.readString(Path.of(args[0]))).getAsJsonObject().getAsJsonArray("cells");
+  clear();
+  Creative.states.put(q,slab(TOP));world.put(q,slab(BOTTOM));
+  pending=q;pendingId="oak_slab";pendingHalf=TOP;before=64;stock.put(pendingId,63);available.add(q);
+  verify();assert !running&&pending==null&&available.contains(q)&&status.contains("层位不符");
+  for(boolean fresh:new boolean[]{false,true})for(int i=0;i<4;i++)cottage(cells,i,fresh,0);
+  for(int i=0;i<4;i++)cottage(cells,i,true,1);
+  System.out.println("Slab placement regression OK");
+ }
+}
